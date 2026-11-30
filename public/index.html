@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Kuis Nusantara</title>
+<style>
+:root{font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#fff;background:#08111f}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(circle at top,#173b5e,#08111f 60%);padding:18px}
+.wrap{max-width:760px;margin:auto}.card{background:rgba(15,23,42,.88);border:1px solid #334155;border-radius:22px;padding:22px;box-shadow:0 15px 50px #0006}
+h1{font-size:36px;margin:5px 0}.sub{color:#aab7c8}.row{display:flex;gap:10px;flex-wrap:wrap}.row>*{flex:1}
+input,button{width:100%;padding:14px;border-radius:13px;border:0;font-size:16px}input{background:#fff;color:#111}button{background:#22c55e;color:#052e16;font-weight:800;cursor:pointer}button.alt{background:#334155;color:#fff}
+.hidden{display:none}.room{font-size:38px;font-weight:900;letter-spacing:8px;text-align:center;background:#020617;border-radius:16px;padding:14px;margin:15px 0}
+.players{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}.p{padding:12px;background:#1e293b;border-radius:12px}.host{font-size:12px;color:#86efac}
+.top{display:flex;justify-content:space-between;gap:10px;align-items:center}.timer{font-size:38px;font-weight:900}.q{font-size:23px;line-height:1.3;margin:18px 0}.answers{display:grid;gap:10px}.answers button{background:#f8fafc;color:#0f172a;text-align:left}.answers button:disabled{opacity:.55}.status{min-height:25px;margin-top:12px}.rank{display:flex;justify-content:space-between;padding:13px;background:#1e293b;margin:7px 0;border-radius:12px}
+.small{font-size:13px;color:#94a3b8}.error{color:#fca5a5}.ok{color:#86efac}.center{text-align:center}
+</style>
+</head>
+<body>
+<div class="wrap">
+<div class="card" id="home">
+<h1>🧠 Kuis Nusantara</h1>
+<p class="sub">Kuis pengetahuan Bahasa Indonesia — bermain bersama teman dari kota mana pun.</p>
+<div class="row"><button onclick="show('create')">🎮 Buat Room</button><button class="alt" onclick="show('join')">🚪 Gabung Room</button></div>
+<p class="small">20 pemain • 10 soal • timer 10 detik • skor berdasarkan benar + kecepatan</p>
+</div>
+
+<div class="card hidden" id="create">
+<h2>Buat Room</h2><input id="createName" maxlength="20" placeholder="Nama kamu">
+<button onclick="createRoom()">Buat Room</button>
+<button class="alt" onclick="show('home')" style="margin-top:8px">Kembali</button>
+</div>
+
+<div class="card hidden" id="join">
+<h2>Gabung Room</h2><input id="joinName" maxlength="20" placeholder="Nama kamu"><input id="code" maxlength="4" placeholder="Kode room" style="text-transform:uppercase">
+<button onclick="joinRoom()">Gabung</button>
+<button class="alt" onclick="show('home')" style="margin-top:8px">Kembali</button>
+</div>
+
+<div class="card hidden" id="lobby">
+<div class="top"><div><h2>Lobby</h2><div class="small">Kode room</div></div><div id="me"></div></div>
+<div class="room" id="roomCode">----</div>
+<div id="players" class="players"></div>
+<p class="small">Bagikan kode room kepada teman. Mereka bisa bergabung dari HP masing-masing.</p>
+<button id="startBtn" onclick="send({type:'start'})">▶ Mulai Kuis</button>
+<p id="lobbyError" class="error"></p>
+</div>
+
+<div class="card hidden" id="game">
+<div class="top"><div id="qnum">Soal</div><div class="timer" id="timer">10</div></div>
+<div class="q" id="question"></div><div class="answers" id="answers"></div><div class="status" id="status"></div>
+<hr style="border-color:#334155"><div class="small">Pemain</div><div id="scores"></div>
+</div>
+
+<div class="card hidden" id="finish">
+<div class="center"><h1>🏆 Selesai!</h1><p id="winner"></p></div><div id="ranking"></div>
+<button onclick="send({type:'restart'})" style="margin-top:12px">🔄 Main Lagi</button>
+</div>
+</div>
+
+<script>
+let ws, meId, roomCode="", countdown;
+const $=id=>document.getElementById(id);
+function show(id){["home","create","join","lobby","game","finish"].forEach(x=>$(x).classList.add("hidden"));$(id).classList.remove("hidden")}
+function connect(){ws=new WebSocket(location.protocol==="https:"?"wss://"+location.host:"ws://"+location.host);
+ws.onopen=()=>{};ws.onmessage=e=>handle(JSON.parse(e.data));ws.onclose=()=>alert("Koneksi terputus. Muat ulang halaman.");}
+function send(o){if(ws&&ws.readyState===1)ws.send(JSON.stringify(o))}
+function createRoom(){connect();const n=$("createName").value.trim()||"Pemain";ws.addEventListener("open",()=>send({type:"create",name:n}),{once:true})}
+function joinRoom(){connect();const n=$("joinName").value.trim()||"Pemain";const c=$("code").value.trim().toUpperCase();ws.addEventListener("open",()=>send({type:"join",name:n,room:c}),{once:true})}
+function handle(m){
+ if(m.type==="error"){ $("lobbyError").textContent=m.message; show("lobby"); return }
+ if(m.type==="joined"){meId=m.playerId;roomCode=m.roomCode;show("lobby");$("roomCode").textContent=roomCode;return}
+ if(m.type==="state"){
+  if(m.phase==="lobby")renderLobby(m); else if(m.phase==="playing")renderGame(m);
+  return;
+ }
+ if(m.type==="answerResult"){$("status").innerHTML=m.correct?'<span class="ok">✓ Benar!</span>':'<span class="error">✗ Salah!</span>'; return}
+ if(m.type==="finished"){renderFinish(m.ranking)}
+}
+function renderLobby(m){show("lobby");$("roomCode").textContent=m.roomCode;$("players").innerHTML=m.players.map(p=>`<div class="p">👤 ${esc(p.name)} ${p.host?'<span class="host">HOST</span>':''}</div>`).join("");const host=m.players.find(p=>p.host);$("startBtn").style.display=host&&host.id===meId?"block":"none"}
+function renderGame(m){
+ show("game");$("qnum").textContent=`Soal ${m.questionIndex+1}/${m.total}`; $("question").textContent=m.question.q;
+ $("status").textContent=""; clearInterval(countdown);
+ const end=m.endsAt; function tick(){const s=Math.max(0,Math.ceil((end-Date.now())/1000));$("timer").textContent=s;if(s<=0)clearInterval(countdown)} tick(); countdown=setInterval(tick,200);
+ $("answers").innerHTML=m.question.a.map((x,i)=>`<button onclick="choose(${i})">${String.fromCharCode(65+i)}. ${esc(x)}</button>`).join("");
+ $("scores").innerHTML=m.players.sort((a,b)=>b.score-a.score).map(p=>`<div class="p">${esc(p.name)} — ${p.score} poin</div>`).join("");
+}
+function choose(i){document.querySelectorAll(".answers button").forEach(b=>b.disabled=true);send({type:"answer",choice:i})}
+function renderFinish(r){show("finish");$("winner").textContent=r[0]?`Pemenang: ${r[0].name} — ${r[0].score} poin`:"";$("ranking").innerHTML=r.map((p,i)=>`<div class="rank"><span>${i+1}. ${esc(p.name)}</span><b>${p.score}</b></div>`).join("")}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+</script>
+</body>
+</html>
